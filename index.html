@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1e8449">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="スイカゲーム">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>スイカゲーム</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: #f0ebe0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    font-family: 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #header {
+    display: flex;
+    gap: 16px;
+    padding: 10px 16px 6px;
+    align-items: center;
+    width: 100%;
+    max-width: 360px;
+    justify-content: space-between;
+  }
+  .score-box {
+    background: #fff;
+    border: 1.5px solid #c8b89a;
+    border-radius: 10px;
+    padding: 4px 18px;
+    text-align: center;
+    min-width: 90px;
+  }
+  .score-label { font-size: 10px; color: #8a7055; }
+  .score-val   { font-size: 20px; font-weight: 600; color: #3a2a1a; }
+  #next-wrap { text-align: center; }
+  #next-label { font-size: 10px; color: #8a7055; display: block; }
+  #next-canvas { display: block; }
+  #game-area {
+    position: relative;
+    flex-shrink: 0;
+  }
+  #game-canvas {
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+    border: 2.5px solid #b8a080;
+    border-radius: 12px;
+    background: #fefcf5;
+  }
+  #drop-layer {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: none;
+    border-radius: 12px;
+  }
+  #gameover {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    border-radius: 12px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  #gameover.show { display: flex; }
+  #gameover h2  { color: #fff; font-size: 24px; }
+  #gameover p   { color: rgba(255,255,255,0.85); font-size: 14px; }
+  #restart-btn {
+    background: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 28px;
+    font-size: 15px;
+    cursor: pointer;
+    color: #3a2a1a;
+    font-family: inherit;
+  }
+  #restart-btn:active { transform: scale(0.96); }
+  #guide {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 6px 12px;
+    font-size: 10px;
+    color: #8a7055;
+    max-width: 360px;
+  }
+  #install-banner {
+    display: none;
+    position: fixed;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e8449;
+    color: #fff;
+    border-radius: 10px;
+    padding: 10px 20px;
+    font-size: 13px;
+    gap: 12px;
+    align-items: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    z-index: 100;
+    white-space: nowrap;
+  }
+  #install-banner.show { display: flex; }
+  #install-btn {
+    background: #fff;
+    color: #1e8449;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #dismiss-btn {
+    background: none;
+    border: none;
+    color: rgba(255,255,255,0.7);
+    font-size: 18px;
+    cursor: pointer;
+    line-height: 1;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="score-box">
+    <div class="score-label">スコア</div>
+    <div class="score-val" id="score-disp">0</div>
+  </div>
+  <div id="next-wrap">
+    <span id="next-label">次</span>
+    <canvas id="next-canvas" width="52" height="52"></canvas>
+  </div>
+  <div class="score-box">
+    <div class="score-label">ベスト</div>
+    <div class="score-val" id="best-disp">0</div>
+  </div>
+</div>
+
+<div id="game-area">
+  <canvas id="game-canvas"></canvas>
+  <canvas id="drop-layer"></canvas>
+  <div id="gameover">
+    <h2>ゲームオーバー</h2>
+    <p id="final-score"></p>
+    <button id="restart-btn">もう一度</button>
+  </div>
+</div>
+
+<div id="guide"></div>
+
+<div id="install-banner">
+  <span>📱 ホーム画面に追加</span>
+  <button id="install-btn">インストール</button>
+  <button id="dismiss-btn">×</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+/* ---------- レスポンシブサイズ ---------- */
+const MAX_W = 340;
+const vw = Math.min(window.innerWidth - 8, MAX_W);
+const vh = Math.min(window.innerHeight - 160, 520);
+const CW = vw, CH = vh;
+
+const gc  = document.getElementById('game-canvas');
+const dl  = document.getElementById('drop-layer');
+gc.width  = dl.width  = CW;
+gc.height = dl.height = CH;
+const ctx = gc.getContext('2d');
+const dlc = dl.getContext('2d');
+
+const nc    = document.getElementById('next-canvas');
+const nctx  = nc.getContext('2d');
+const sd    = document.getElementById('score-disp');
+const bd    = document.getElementById('best-disp');
+const ov    = document.getElementById('gameover');
+const ftxt  = document.getElementById('final-score');
+
+/* ---------- フルーツ定義 ---------- */
+const FRUITS = [
+  { r:14, color:'#e74c3c', score:1,   emoji:'🍒', name:'さくらんぼ' },
+  { r:18, color:'#e91e63', score:3,   emoji:'🍓', name:'いちご'     },
+  { r:23, color:'#8e44ad', score:6,   emoji:'🍇', name:'ぶどう'     },
+  { r:28, color:'#f39c12', score:10,  emoji:'🍊', name:'でこぽん'   },
+  { r:33, color:'#e67e22', score:15,  emoji:'🍑', name:'かき'       },
+  { r:39, color:'#c0392b', score:21,  emoji:'🍎', name:'りんご'     },
+  { r:44, color:'#f1c40f', score:28,  emoji:'🍐', name:'なし'       },
+  { r:50, color:'#ff8fab', score:36,  emoji:'🍑', name:'もも'       },
+  { r:56, color:'#d4ac0d', score:45,  emoji:'🍍', name:'パイン'     },
+  { r:63, color:'#27ae60', score:55,  emoji:'🍈', name:'メロン'     },
+  { r:72, color:'#1e8449', score:100, emoji:'🍉', name:'スイカ'     },
+];
+
+const WT  = 40;
+const TOP = 65;
+
+let engine, world, fruits = [], score = 0, best = 0, dead = false;
+let dropX = CW / 2, curT = 0, nxtT = 0, canDrop = true;
+let merging = new Set(), newIds = new Set(), overFrames = 0, raf;
+
+/* ---------- ローカルストレージでベスト保存 ---------- */
+try { best = parseInt(localStorage.getItem('suika_best') || '0'); } catch(e){}
+bd.textContent = best;
+
+function saveBest() { try { localStorage.setItem('suika_best', best); } catch(e){} }
+
+function rnd(n) { return Math.floor(Math.random() * n); }
+function pickT() { return rnd(5); }
+
+/* ---------- 物理初期化 ---------- */
+function initPhysics() {
+  if (engine) Matter.Engine.clear(engine);
+  engine = Matter.Engine.create({ gravity: { x:0, y:2.5 } });
+  world  = engine.world;
+  const s = { isStatic:true, friction:0.8, restitution:0.05, label:'wall' };
+  Matter.World.add(world, [
+    Matter.Bodies.rectangle(CW/2,  CH+WT/2,   CW+WT*2, WT,   s),
+    Matter.Bodies.rectangle(-WT/2, CH/2,      WT, CH*3,       s),
+    Matter.Bodies.rectangle(CW+WT/2, CH/2,    WT, CH*3,       s),
+  ]);
+  Matter.Events.on(engine, 'collisionStart', onCol);
+}
+
+function reset() {
+  fruits = []; score = 0; dead = false; canDrop = true;
+  merging = new Set(); newIds = new Set(); overFrames = 0;
+  sd.textContent = '0';
+  ov.classList.remove('show');
+  curT = pickT(); nxtT = pickT(); dropX = CW / 2;
+  initPhysics(); drawNext();
+}
+
+function addFruit(x, y, t, isNew) {
+  const f = FRUITS[t];
+  const body = Matter.Bodies.circle(x, y, f.r, {
+    restitution:0.15, friction:0.7, frictionAir:0.01, density:0.003, label:'fruit'
+  });
+  body._t = t; body._merged = false;
+  fruits.push(body);
+  Matter.World.add(world, body);
+  if (isNew) {
+    newIds.add(body.id);
+    setTimeout(() => newIds.delete(body.id), 1500);
+  }
+  return body;
+}
+
+function onCol(ev) {
+  for (const { bodyA, bodyB } of ev.pairs) {
+    if (bodyA.label !== 'fruit' || bodyB.label !== 'fruit') continue;
+    if (bodyA._merged || bodyB._merged) continue;
+    if (bodyA._t !== bodyB._t) continue;
+    const t = bodyA._t;
+    if (t >= FRUITS.length - 1) continue;
+    const key = [bodyA.id, bodyB.id].sort().join('-');
+    if (merging.has(key)) continue;
+    merging.add(key);
+    bodyA._merged = bodyB._merged = true;
+    const mx = (bodyA.position.x + bodyB.position.x) / 2;
+    const my = Math.min((bodyA.position.y + bodyB.position.y) / 2, CH - FRUITS[t+1].r - 2);
+    setTimeout(() => {
+      Matter.World.remove(world, bodyA);
+      Matter.World.remove(world, bodyB);
+      fruits = fruits.filter(b => b !== bodyA && b !== bodyB);
+      addFruit(mx, my, t+1, false);
+      score += FRUITS[t+1].score;
+      if (score > best) { best = score; saveBest(); }
+      sd.textContent = score; bd.textContent = best;
+      merging.delete(key);
+    }, 60);
+  }
+}
+
+function drawF(c, x, y, t, a) {
+  const f = FRUITS[t];
+  c.save(); c.globalAlpha = a ?? 1;
+  c.beginPath(); c.arc(x, y, f.r, 0, Math.PI*2);
+  c.fillStyle = f.color; c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.1)'; c.lineWidth = 1.5; c.stroke();
+  c.font = `${Math.floor(f.r * 1.1)}px serif`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(f.emoji, x, y + 1);
+  c.restore();
+}
+
+function drawScene() {
+  ctx.clearRect(0, 0, CW, CH);
+  ctx.fillStyle = '#fefcf5'; ctx.fillRect(0, 0, CW, CH);
+  ctx.fillStyle = 'rgba(200,180,140,0.1)'; ctx.fillRect(0, 0, CW, TOP);
+  ctx.setLineDash([4,5]);
+  ctx.strokeStyle = 'rgba(160,130,90,0.3)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, TOP); ctx.lineTo(CW, TOP); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const b of fruits) if (b.position) drawF(ctx, b.position.x, b.position.y, b._t);
+}
+
+function drawDrop() {
+  dlc.clearRect(0, 0, CW, CH);
+  if (dead || !canDrop) return;
+  const f = FRUITS[curT];
+  const cx = Math.max(f.r+2, Math.min(CW-f.r-2, dropX));
+  dlc.setLineDash([4,6]);
+  dlc.strokeStyle = 'rgba(100,80,60,0.25)'; dlc.lineWidth = 1;
+  dlc.beginPath(); dlc.moveTo(cx, TOP); dlc.lineTo(cx, CH); dlc.stroke();
+  dlc.setLineDash([]);
+  drawF(dlc, cx, TOP - f.r - 2, curT, 0.75);
+}
+
+function drawNext() {
+  nctx.clearRect(0, 0, 52, 52);
+  drawF(nctx, 26, 30, nxtT);
+}
+
+function checkOver() {
+  if (dead) return;
+  let cnt = 0;
+  for (const b of fruits) {
+    if (b._merged || newIds.has(b.id)) continue;
+    if (b.position.y - FRUITS[b._t].r < TOP) {
+      if (Math.hypot(b.velocity.x, b.velocity.y) < 1.0) cnt++;
+    }
+  }
+  if (cnt > 0) {
+    overFrames++;
+    if (overFrames > 90) {
+      dead = true;
+      ftxt.textContent = `スコア: ${score}`;
+      ov.classList.add('show');
+    }
+  } else {
+    overFrames = 0;
+  }
+}
+
+function loop() {
+  Matter.Engine.update(engine, 1000/60);
+  drawScene(); drawDrop(); checkOver();
+  raf = requestAnimationFrame(loop);
+}
+
+function drop() {
+  if (!canDrop || dead) return;
+  const f = FRUITS[curT];
+  const cx = Math.max(f.r+2, Math.min(CW-f.r-2, dropX));
+  addFruit(cx, TOP - f.r - 2, curT, true);
+  curT = nxtT; nxtT = pickT(); canDrop = false;
+  overFrames = 0;
+  drawNext();
+  setTimeout(() => { canDrop = true; }, 600);
+}
+
+gc.addEventListener('mousemove', e => {
+  const r = gc.getBoundingClientRect(); dropX = e.clientX - r.left;
+});
+gc.addEventListener('click', drop);
+gc.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const r = gc.getBoundingClientRect(); dropX = e.touches[0].clientX - r.left;
+}, { passive: false });
+gc.addEventListener('touchend', e => { e.preventDefault(); drop(); }, { passive: false });
+
+document.getElementById('restart-btn').addEventListener('click', () => {
+  cancelAnimationFrame(raf); reset(); loop();
+});
+
+document.getElementById('guide').innerHTML =
+  FRUITS.map(f => `<span>${f.emoji}${f.name}</span>`).join(' → ');
+
+/* ---------- Service Worker 登録 ---------- */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.warn);
+  });
+}
+
+/* ---------- PWA インストールバナー ---------- */
+let deferredPrompt = null;
+const banner   = document.getElementById('install-banner');
+const instBtn  = document.getElementById('install-btn');
+const dismBtn  = document.getElementById('dismiss-btn');
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  banner.classList.add('show');
+});
+
+instBtn.addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  banner.classList.remove('show');
+});
+
+dismBtn.addEventListener('click', () => banner.classList.remove('show'));
+
+window.addEventListener('appinstalled', () => banner.classList.remove('show'));
+
+/* ---------- 起動 ---------- */
+reset(); loop();
+</script>
+</body>
+</html>
